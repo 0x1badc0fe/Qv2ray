@@ -119,6 +119,34 @@ jobs:
           export PATH="$DEPS_PREFIX/bin:$PATH"
           cmake --build build --parallel "$(sysctl -n hw.logicalcpu)"
 
+      # The upstream build only copies these in its install step. Without them the app
+      # has no protocol (VMess, VLESS, Shadowsocks...) or subscription support.
+      - name: Bundle built-in plugins
+        run: |
+          PLUGDIR=build/qv2ray.app/Contents/Resources/plugins
+          mkdir -p "$PLUGDIR"
+          cp -v build/libQvPlugin-*.so "$PLUGDIR/"
+          for f in "$PLUGDIR"/*.so; do
+            echo "--- $f"
+            otool -l "$f" | grep -A4 LC_BUILD_VERSION | grep minos
+            otool -L "$f"
+            otool -l "$f" | grep -A2 LC_RPATH | grep path
+          done
+
+      - name: Smoke test (start the app for a few seconds and show its log)
+        run: |
+          export QV2RAY_CONFIG_PATH="$RUNNER_TEMP/qv2ray-config/"
+          mkdir -p "$QV2RAY_CONFIG_PATH"
+          build/qv2ray.app/Contents/MacOS/qv2ray > app.log 2>&1 &
+          PID=$!
+          sleep 20
+          kill "$PID" 2>/dev/null || true
+          sleep 1
+          echo "===== app log ====="
+          head -150 app.log
+          echo "===== plugin lines ====="
+          grep -i "plugin" app.log || echo "(no plugin lines in the log)"
+
       - name: Inspect the app bundle
         run: |
           APP=build/qv2ray.app
