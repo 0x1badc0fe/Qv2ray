@@ -25,6 +25,14 @@ else()
     set(QV2RAY_BACKEND_LIBRARY gRPC::gpr gRPC::grpc gRPC::grpc++ gRPC::grpc++_alts)
 endif()
 
+# The generated *.pb.cc files use protobuf directly, so link it explicitly
+# instead of relying on gRPC to pull it in (it does not when gRPC is a static library).
+if(TARGET protobuf::libprotobuf)
+    list(APPEND QV2RAY_BACKEND_LIBRARY protobuf::libprotobuf)
+else()
+    list(APPEND QV2RAY_BACKEND_LIBRARY ${Protobuf_LIBRARIES})
+endif()
+
 set(API_PROTO "${CMAKE_SOURCE_DIR}/assets/v2ray_api.proto")
 set(API_PROTO_PATH "${CMAKE_SOURCE_DIR}/assets")
 set(API_PROTO_SRCS "${CMAKE_CURRENT_BINARY_DIR}/v2ray_api.pb.cc")

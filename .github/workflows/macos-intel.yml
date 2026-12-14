@@ -38,9 +38,9 @@ jobs:
           "$HOME/venv/bin/pip" install ninja aqtinstall
           echo "$HOME/venv/bin" >> "$GITHUB_PATH"
 
-      - name: Cache gRPC + protobuf (static, macOS 12 target)
+      - name: Restore gRPC + protobuf (static, macOS 12 target)
         id: cache-grpc
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/deps
           key: grpc-${{ env.GRPC_VERSION }}-x86_64-osx${{ env.MACOSX_DEPLOYMENT_TARGET }}-v1
@@ -74,9 +74,17 @@ jobs:
           cmake --build "$HOME/grpc-build" --parallel "$(sysctl -n hw.logicalcpu)" -- -k 0
           cmake --install "$HOME/grpc-build"
 
-      - name: Cache Qt
+      # Saved right away so a failure in a later step does not throw away this long build.
+      - name: Save gRPC + protobuf
+        if: steps.cache-grpc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/deps
+          key: grpc-${{ env.GRPC_VERSION }}-x86_64-osx${{ env.MACOSX_DEPLOYMENT_TARGET }}-v1
+
+      - name: Restore Qt
         id: cache-qt
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/Qt
           key: qt-${{ env.QT_VERSION }}-clang_64-v1
@@ -84,6 +92,13 @@ jobs:
       - name: Install Qt (official prebuilt, x86_64)
         if: steps.cache-qt.outputs.cache-hit != 'true'
         run: aqt install-qt mac desktop "$QT_VERSION" clang_64 -O "$QT_ROOT"
+
+      - name: Save Qt
+        if: steps.cache-qt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Qt
+          key: qt-${{ env.QT_VERSION }}-clang_64-v1
 
       - name: Configure Qv2ray
         run: |
