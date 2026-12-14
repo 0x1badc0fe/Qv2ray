@@ -88,6 +88,10 @@ namespace Qv2ray::base::config
         QString v2AssetsPath_macx;
         QString v2CorePath_win;
         QString v2AssetsPath_win;
+        // Optional log file paths passed to the core as "log.access" / "log.error".
+        // Empty means "not set": the core then logs to stdout, which Qv2ray shows in its log view.
+        QString accessLogPath;
+        QString errorLogPath;
 
 #ifdef Q_OS_LINUX
 #define _VARNAME_VCOREPATH_ v2CorePath_linux
@@ -115,12 +119,14 @@ namespace Qv2ray::base::config
         JSONSTRUCT_COMPARE(Qv2rayConfig_Kernel, enableAPI, statsPort, //
                            v2CorePath_linux, v2AssetsPath_linux,      //
                            v2CorePath_macx, v2AssetsPath_macx,        //
-                           v2CorePath_win, v2AssetsPath_win)
+                           v2CorePath_win, v2AssetsPath_win,          //
+                           accessLogPath, errorLogPath)
         JSONSTRUCT_REGISTER(Qv2rayConfig_Kernel,                     //
                             F(enableAPI, statsPort),                 //
                             F(v2CorePath_linux, v2AssetsPath_linux), //
                             F(v2CorePath_macx, v2AssetsPath_macx),   //
-                            F(v2CorePath_win, v2AssetsPath_win))
+                            F(v2CorePath_win, v2AssetsPath_win),     //
+                            F(accessLogPath, errorLogPath))
     };
 
     struct Qv2rayConfig_Update

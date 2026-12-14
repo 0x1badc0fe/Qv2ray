@@ -376,6 +376,15 @@ namespace Qv2ray::core::handler
         //
         // Process Log
         QJsonIO::SetValue(root, V2RayLogLevel[GlobalConfig.logLevel], "log", "loglevel");
+        //
+        // Log file paths: a path written in the connection's own JSON wins,
+        // otherwise fall back to the global setting. Leave untouched when both are empty.
+        const auto &globalAccessLog = GlobalConfig.kernelConfig.accessLogPath;
+        const auto &globalErrorLog = GlobalConfig.kernelConfig.errorLogPath;
+        if (!globalAccessLog.isEmpty() && QJsonIO::GetValue(root, "log", "access").toString().isEmpty())
+            QJsonIO::SetValue(root, globalAccessLog, "log", "access");
+        if (!globalErrorLog.isEmpty() && QJsonIO::GetValue(root, "log", "error").toString().isEmpty())
+            QJsonIO::SetValue(root, globalErrorLog, "log", "error");
 
         //
         // Process DNS

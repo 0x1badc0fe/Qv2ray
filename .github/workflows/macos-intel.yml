@@ -1,0 +1,133 @@
+name: macOS Intel build (runs on macOS 12+)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - access-log-path
+
+env:
+  # Everything that ends up inside the app must be built for this minimum OS version.
+  MACOSX_DEPLOYMENT_TARGET: "12.0"
+  GRPC_VERSION: v1.51.1
+  QT_VERSION: 5.15.2
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 150
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          cmake --version
+          echo "DEPS_PREFIX=$HOME/deps" >> "$GITHUB_ENV"
+          echo "QT_ROOT=$HOME/Qt" >> "$GITHUB_ENV"
+
+      - name: Python tools (ninja, aqtinstall)
+        run: |
+          python3 -m venv "$HOME/venv"
+          "$HOME/venv/bin/pip" install --upgrade pip
+          "$HOME/venv/bin/pip" install ninja aqtinstall
+          echo "$HOME/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Cache gRPC + protobuf (static, macOS 12 target)
+        id: cache-grpc
+        uses: actions/cache@v4
+        with:
+          path: ~/deps
+          key: grpc-${{ env.GRPC_VERSION }}-x86_64-osx${{ env.MACOSX_DEPLOYMENT_TARGET }}-v1
+
+      - name: Build gRPC + protobuf from source
+        if: steps.cache-grpc.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 -b "$GRPC_VERSION" --recurse-submodules --shallow-submodules \
+            https://github.com/grpc/grpc "$HOME/grpc-src"
+          cmake -S "$HOME/grpc-src" -B "$HOME/grpc-build" -GNinja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$DEPS_PREFIX" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+            -DCMAKE_CXX_STANDARD=17 \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DABSL_PROPAGATE_CXX_STD=ON \
+            -DgRPC_INSTALL=ON \
+            -DgRPC_BUILD_TESTS=OFF \
+            -DgRPC_ZLIB_PROVIDER=package \
+            -DgRPC_BUILD_CSHARP_EXT=OFF \
+            -DgRPC_BUILD_GRPC_CSHARP_PLUGIN=OFF \
+            -DgRPC_BUILD_GRPC_NODE_PLUGIN=OFF \
+            -DgRPC_BUILD_GRPC_OBJECTIVE_C_PLUGIN=OFF \
+            -DgRPC_BUILD_GRPC_PHP_PLUGIN=OFF \
+            -DgRPC_BUILD_GRPC_PYTHON_PLUGIN=OFF \
+            -DgRPC_BUILD_GRPC_RUBY_PLUGIN=OFF
+          cmake --build "$HOME/grpc-build" --parallel "$(sysctl -n hw.logicalcpu)"
+          cmake --install "$HOME/grpc-build"
+
+      - name: Cache Qt
+        id: cache-qt
+        uses: actions/cache@v4
+        with:
+          path: ~/Qt
+          key: qt-${{ env.QT_VERSION }}-clang_64-v1
+
+      - name: Install Qt (official prebuilt, x86_64)
+        if: steps.cache-qt.outputs.cache-hit != 'true'
+        run: aqt install-qt mac desktop "$QT_VERSION" clang_64 -O "$QT_ROOT"
+
+      - name: Configure Qv2ray
+        run: |
+          export PATH="$DEPS_PREFIX/bin:$PATH"
+          cmake -S . -B build -GNinja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT/$QT_VERSION/clang_64;$DEPS_PREFIX" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DQV2RAY_USE_V5_CORE=ON \
+            -DQV2RAY_DISABLE_AUTO_UPDATE=ON \
+            -DQV2RAY_AUTO_DEPLOY=ON
+
+      - name: Build Qv2ray
+        run: |
+          export PATH="$DEPS_PREFIX/bin:$PATH"
+          cmake --build build --parallel "$(sysctl -n hw.logicalcpu)"
+
+      - name: Inspect the app bundle
+        run: |
+          APP=build/qv2ray.app
+          BIN="$APP/Contents/MacOS/qv2ray"
+          find "$APP" -maxdepth 3 | head -60
+          echo "--- architecture"
+          file "$BIN"
+          echo "--- minimum OS version of the main binary"
+          otool -l "$BIN" | grep -A4 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX" | head -12
+          echo "--- linked libraries (nothing should point at /usr/local or /opt)"
+          otool -L "$BIN"
+          echo "--- minimum OS version of every bundled library"
+          find "$APP" \( -name "*.dylib" -o -path "*.framework/Versions/*/Qt*" \) -type f | while read -r f; do
+            printf '%s  ' "$f"
+            otool -l "$f" | grep -A3 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX" | grep -E "minos|version " | head -1
+          done
+          echo "--- version check"
+          "$BIN" --version || true
+
+      - name: Create dmg
+        run: |
+          hdiutil create -volname Qv2ray -srcfolder build/qv2ray.app -ov -format UDZO Qv2ray-macOS12-x86_64.dmg
+          shasum -a 256 Qv2ray-macOS12-x86_64.dmg
+
+      - name: Upload dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: Qv2ray-macOS12-x86_64
+          path: Qv2ray-macOS12-x86_64.dmg
+          if-no-files-found: error
